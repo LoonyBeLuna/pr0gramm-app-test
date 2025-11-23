@@ -2,12 +2,8 @@ package com.pr0gramm.app.ui.fragments
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Bundle
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.core.view.get
 import androidx.core.view.size
 import androidx.recyclerview.widget.DiffUtil
@@ -26,9 +22,7 @@ import com.pr0gramm.app.ui.views.TagsView
 import com.pr0gramm.app.ui.views.viewer.SimpleVideoMediaView
 import com.pr0gramm.app.util.LongSparseArray
 import com.pr0gramm.app.util.debugOnly
-import com.pr0gramm.app.util.dp
 import com.pr0gramm.app.util.removeFromParent
-import com.pr0gramm.app.util.weakref
 
 @Suppress("NOTHING_TO_INLINE")
 private inline fun idInCategory(cat: Long, idOffset: Long = 0): Long {
@@ -44,7 +38,7 @@ class PostAdapter
         delegates += CommentItemAdapterDelegate
         delegates += InfoLineItemAdapterDelegate
         delegates += TagsViewHolderAdapterDelegate()
-        delegates += PlaceholderItemAdapterDelegate
+        delegates += PlaceholderItemAdapterDelegate // removed Placeholder in later change
         delegates += staticLayoutAdapterDelegate(R.layout.comments_are_loading, Item.CommentsLoadingItem)
         delegates += staticLayoutAdapterDelegate(R.layout.comments_load_err, Item.LoadErrorItem)
         delegates += staticLayoutAdapterDelegate(R.layout.comments_item_deleted, Item.PostIsDeletedItem)
@@ -56,13 +50,6 @@ class PostAdapter
     }
 
     sealed class Item(val id: Long) {
-        class PlaceholderItem(val height: Int, val viewer: View, val mediaControlsContainer: View?) :
-            Item(idInCategory(0)) {
-
-            override fun hashCode(): Int = height
-            override fun equals(other: Any?): Boolean = other is PlaceholderItem && other.height == height
-        }
-
         data class InfoItem(
             val item: FeedItem,
             val vote: Vote,
@@ -143,11 +130,11 @@ private class TagsViewHolderAdapterDelegate
         holder.doSaveViewState = { viewStates.save(holder) }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
         outState.putParcelable("TagsViewHolder.state", viewStates)
     }
 
-    override fun onRestoreInstanceState(inState: Bundle) {
+    override fun onRestoreInstanceState(inState: android.os.Bundle) {
         super.onRestoreInstanceState(inState)
 
         // load the previous view state
@@ -200,112 +187,4 @@ private object InfoLineItemAdapterDelegate
     }
 }
 
-private object PlaceholderItemAdapterDelegate
-    :
-    ListItemTypeAdapterDelegate<PostAdapter.Item.PlaceholderItem, PostAdapter.Item, PlaceholderItemAdapterDelegate.ViewHolder>(
-        PostAdapter.Item.PlaceholderItem::class
-    ) {
 
-    override fun onCreateViewHolder(parent: ViewGroup): ViewHolder {
-        return ViewHolder(PlaceholderView(parent.context))
-    }
-
-    override fun onBindViewHolder(holder: ViewHolder, value: PostAdapter.Item.PlaceholderItem) {
-        holder.set(value)
-    }
-
-    class ViewHolder(val pv: PlaceholderView) : RecyclerView.ViewHolder(pv) {
-        fun set(item: PostAdapter.Item.PlaceholderItem) {
-            pv.viewer = item.viewer
-            pv.fixedHeight = item.height
-
-            pv.requestLayout()
-
-            // remove all views we do not expect
-            for (idx in pv.size - 1 downTo 0) {
-                if (pv[idx] !== item.mediaControlsContainer) {
-                    pv.removeViewAt(idx)
-                }
-            }
-
-            if (item.mediaControlsContainer != null) {
-                val mcc = item.mediaControlsContainer
-
-                // only move media controls if they are attached to a different placeholder view.
-                // the reason to do so is that we could just have received an update after the
-                // controls were attached to a player in fullscreen.
-                if (mcc.parent !== pv && (mcc.parent == null || mcc.parent is PlaceholderView)) {
-                    mcc.removeFromParent()
-
-                    // align to bottom
-                    mcc.layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM,
-                    )
-
-                    pv.addView(mcc)
-                }
-
-            } else {
-                // clear already bound media controlls
-                pv.removeAllViews()
-            }
-        }
-    }
-}
-
-
-@SuppressLint("ViewConstructor")
-private class PlaceholderView(context: Context) : FrameLayout(context) {
-    var viewer by weakref<View?>(null)
-    var fixedHeight = context.dp(150)
-
-    init {
-        val v = View(context)
-        v.setBackgroundResource(R.drawable.dropshadow_reverse)
-
-        val lp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(8))
-        lp.gravity = Gravity.BOTTOM
-        v.layoutParams = lp
-
-        addView(v)
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(width, fixedHeight)
-
-        measureChildren(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(fixedHeight, MeasureSpec.EXACTLY)
-        )
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val viewer = viewer ?: return false
-        if (viewer !is SimpleVideoMediaView) {
-            return viewer.onTouchEvent(event)
-        }
-
-        val offsetY = y - viewer.y
-
-        debugOnly {
-            val log = Logger("Touch")
-            log.info { "Viewer height: ${viewer.height}" }
-            log.info { "Viewer y: ${viewer.y}" }
-            log.info { "Container height: ${height}" }
-            log.info { "Container y: ${y}" }
-            log.info { "TouchY: ${event.y}" }
-        }
-
-        // val eventCopy = MotionEvent.obtainNoHistory(event)
-        event.offsetLocation(0.0f, offsetY)
-        try {
-            return viewer.dispatchTouchEvent(event)
-        } finally {
-            event.offsetLocation(0.0f, -offsetY)
-        }
-    }
-}
